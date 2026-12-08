@@ -4935,6 +4935,40 @@ salía solo del mes que mostraba el calendario y cortaba en 12.
       de apertura anterior a hoy no entran (no son "próximas"; las cuenta
       el KPI "Atrasados").
 
+## 2026-12-08 — Cobros del mes muestra filas con esperado `<= 0` o factura emitida + período en `FacturaModal`
+
+Bug reportado por el usuario con capturas de noviembre y diciembre 2026: una
+propiedad (*Departamento Luciana*) desaparecía de la tabla "COBROS DEL MES" en
+diciembre 2026 y enero 2027 (pero reaparecía en febrero 2027) a pesar de tener
+contrato vigente hasta 2028. El total `ESPERADO` del encabezado en diciembre era
+`$ 6.100,50` menor que `PENDIENTE` (con `COBRADO = $ 0`), confirmando que la
+fila sí venía desde `CobrosService.resumenMes()` con `esperado = -6100.5` pero
+el frontend la ocultaba.
+
+- [x] **Filtro `filasVisibles` en `admin/src/pages/InquilinosPage.tsx`**:
+      antes filtraba `(f.esperado ?? 0) > 0`, ocultando toda fila cuyo
+      `esperado` cerrara en `<= 0` (por ej. una factura emitida con saldo a
+      favor/descuento o ítem negativo) y dejando inalcanzables el badge
+      `Emitido` y los botones `👁 Ver factura` / `✕ Eliminar factura`. Pasa a
+      `f.esperado != null || f.facturaEmitida || f.cobrado > 0`: muestra
+      siempre cualquier fila con monto calculado (incluso `0` o negativo),
+      factura emitida o cobro registrado, dejando fuera únicamente los
+      meses `NO_CORRESPONDE` (`esperado == null`) sin factura ni cobros. Si
+      `f.esperado == null` (p. ej. factura/pago cargado antes de
+      `alDiaDesde`), la celda `ESPERADO` muestra `—` en lugar de `$ 0`.
+- [x] **Título con período en `FacturaModal` (`admin/src/components/PropiedadFichaDrawer.tsx`)**:
+      ahora muestra `Factura — {propiedadNombre} ({mesLabel(mesResuelto)})`
+      una vez resuelto el mes (mismo patrón que `LiquidacionModal` en
+      `PropietariosPage.tsx`). Como abrir "Emitir factura" desde la ficha
+      salta automáticamente al mes siguiente cuando el mes actual ya tiene
+      factura, antes el formulario editable no mostraba en ningún lado qué
+      mes estaba emitiendo y podía inducir a emitir el mes siguiente por
+      error.
+- [~] **Pendiente de verificar compilación/navegador en la máquina del
+      usuario**: en este entorno `/usr/bin/node` falló al arrancar por falta
+      de `libsimdjson.so.37` (solo está `libsimdjson.so.39`), así que no se
+      pudo correr `tsc --noEmit` ni `vite build` ni probar en navegador.
+
 ## Cómo actualizar este archivo
 
 Cada vez que se implemente una conexión: marcarla `[x]`, agregar la fecha y

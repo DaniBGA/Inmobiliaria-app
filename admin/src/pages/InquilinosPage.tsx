@@ -172,7 +172,16 @@ export function InquilinosPage() {
   // tarjeta ("salecard") que usa Ventas y Carteles para su grilla.
   const alquileres = (propiedades.data ?? []).filter((p) => p.modalidad === 'ALQUILER');
 
-  const filasVisibles = (resumen.data?.filas ?? []).filter((f) => (f.esperado ?? 0) > 0);
+  // Mostrar toda fila con algún monto calculado (incluso <= 0, p. ej. si un
+  // descuento/saldo a favor dejó el total en 0 o negativo), factura emitida
+  // o pago registrado — antes `(f.esperado ?? 0) > 0` ocultaba la fila entera
+  // cuando una factura cerraba en <= 0, dejando inalcanzables Ver/Eliminar
+  // factura aunque `totales.esperado` en el encabezado igual la sumaba. Solo
+  // quedan afuera las filas `NO_CORRESPONDE` (`esperado == null`, previas al
+  // contrato/`alDiaDesde` o sin alquiler vigente) sin factura ni cobros.
+  const filasVisibles = (resumen.data?.filas ?? []).filter(
+    (f) => f.esperado != null || f.facturaEmitida || f.cobrado > 0,
+  );
   const progreso = resumen.data && resumen.data.totales.esperado > 0
     ? Math.round((resumen.data.totales.cobrado / resumen.data.totales.esperado) * 100)
     : 0;
@@ -333,7 +342,9 @@ export function InquilinosPage() {
                           (pedido del usuario 2026-10-15, reportado con
                           captura). El cartel va debajo, también a la derecha. */}
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                        <span className="money">{formatMoney(f.esperado ?? 0)}</span>
+                        <span className="money" style={f.esperado == null ? { color: 'var(--muted)' } : undefined}>
+                          {f.esperado != null ? formatMoney(f.esperado) : '—'}
+                        </span>
                         {aumento && (
                           <span
                             className="badge aumento"

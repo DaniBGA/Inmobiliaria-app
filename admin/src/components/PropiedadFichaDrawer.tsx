@@ -1909,7 +1909,12 @@ export function FacturaModal({
   const errorItems = facturaMesActualQuery.isError || facturaExistente.isError || (!soloVer && predeterminados.isError);
 
   return (
-    <Modal open onClose={onClose} title={`Factura — ${propiedadNombre}`} width={620}>
+    <Modal
+      open
+      onClose={onClose}
+      title={`Factura — ${propiedadNombre}${mesResuelto ? ` (${mesLabel(mesResuelto)})` : ''}`}
+      width={620}
+    >
       {cargandoItems && <div className="loadstate">Cargando ítems…</div>}
       {errorItems && <div className="errstate">No se pudieron cargar los ítems de la factura.</div>}
       {emitir.isError && (
