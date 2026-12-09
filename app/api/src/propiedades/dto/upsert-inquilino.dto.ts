@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsOptional, IsString } from 'class-validator';
 
 export class UpsertInquilinoDto {
   @IsString()
@@ -7,6 +7,11 @@ export class UpsertInquilinoDto {
   @IsOptional()
   @IsString()
   telefono?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  telefonos?: string[];
 
   @IsOptional()
   @IsEmail()

@@ -372,6 +372,7 @@ model Inquilino {
   numero Int    @unique @default(autoincrement())
   nombre String
   telefono String?
+  telefonos String[] @default([])
   email    String?
 
   propiedadId String    @unique

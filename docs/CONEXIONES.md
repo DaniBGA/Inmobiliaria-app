@@ -4985,6 +4985,23 @@ el frontend la ocultaba.
 - [~] **Pendiente de aplicar la migración en cada base**: ejecutar el flujo de
       migraciones de `docs/CLAUDE.md` antes de usar la lista persistida.
 
+## 2026-12-08 — Varios teléfonos de contacto para enviar facturas
+
+- [x] **Persistencia compatible**: `Inquilino.telefonos` es una lista
+      PostgreSQL (`TEXT[]`) y la migración copia el teléfono que ya estaba
+      guardado; `Inquilino.telefono` se conserva como número principal para
+      las pantallas y avisos que todavía lo usan.
+- [x] **Carga y edición**: `AlquilarPropiedadModal.tsx` y
+      `PropiedadFichaDrawer.tsx` permiten agregar/quitar varios teléfonos.
+      El primer número no vacío se sincroniza al campo principal anterior.
+- [x] **Factura por WhatsApp** (`PropiedadFichaDrawer.tsx`): desde la ficha
+      y desde Inquilinos y Cobros se pueden seleccionar varios destinatarios.
+      El PDF se descarga una vez, y se muestran enlaces de chat individuales
+      con el texto de la plantilla configurada para la factura. Se adjunta el
+      PDF manualmente en cada chat; `wa.me` no admite adjuntos ni envío grupal.
+- [~] **Pendiente de aplicar la migración en cada base**: ejecutar el flujo de
+      migraciones de `docs/CLAUDE.md` antes de guardar o consultar la lista.
+
 ## Cómo actualizar este archivo
 
 Cada vez que se implemente una conexión: marcarla `[x]`, agregar la fecha y

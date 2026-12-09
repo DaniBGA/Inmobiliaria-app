@@ -42,7 +42,7 @@ export function AlquilarPropiedadModal({
   const [tieneInquilino, setTieneInquilino] = useState(true);
   const [alquilerPublicado, setAlquilerPublicado] = useState(true);
   const [inqNombre, setInqNombre] = useState('');
-  const [inqTelefono, setInqTelefono] = useState('');
+  const [inqTelefonos, setInqTelefonos] = useState(['']);
   const [inqEmail, setInqEmail] = useState('');
   // El inquilino ya alquilaba desde antes de entrar al sistema y pagaba por
   // fuera: anula la deuda de los meses anteriores, se empieza a exigir el
@@ -70,7 +70,8 @@ export function AlquilarPropiedadModal({
       if (!tieneInquilino) return;
       return api.patch(`/propiedades/${propiedadId}/inquilino`, {
         nombre: inqNombre.trim(),
-        telefono: inqTelefono || undefined,
+        telefono: inqTelefonos.find((telefono) => telefono.trim())?.trim() || undefined,
+        telefonos: inqTelefonos.map((telefono) => telefono.trim()).filter(Boolean),
         email: inqEmail || undefined,
         alDia,
       });
@@ -203,11 +204,34 @@ export function AlquilarPropiedadModal({
               <label>Nombre del inquilino</label>
               <input value={inqNombre} onChange={(e) => setInqNombre(e.target.value)} placeholder="Nombre y apellido" />
             </div>
-            <div className="fg">
-              <label>Teléfono</label>
-              <input value={inqTelefono} onChange={(e) => setInqTelefono(e.target.value)} placeholder="Opcional" />
+            <div className="fg full">
+              <label>Teléfonos de contacto</label>
+              <div className="telefono-lista">
+                {inqTelefonos.map((telefono, idx) => (
+                  <div className="telefono-row" key={idx}>
+                    <input
+                      value={telefono}
+                      onChange={(e) =>
+                        setInqTelefonos((prev) => prev.map((actual, i) => (i === idx ? e.target.value : actual)))
+                      }
+                      placeholder="Con código de país, ej. 5492494123456"
+                    />
+                    <button
+                      type="button"
+                      className="btn-sm ghostred"
+                      title="Quitar teléfono"
+                      onClick={() => setInqTelefonos((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button type="button" className="btn-sm" onClick={() => setInqTelefonos((prev) => [...prev, ''])}>
+                + Agregar teléfono
+              </button>
             </div>
-            <div className="fg">
+            <div className="fg full">
               <label>Email</label>
               <input type="email" value={inqEmail} onChange={(e) => setInqEmail(e.target.value)} placeholder="Opcional" />
             </div>

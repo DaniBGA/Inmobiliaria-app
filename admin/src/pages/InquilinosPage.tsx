@@ -11,6 +11,7 @@ import { formatMoney, formatDate, mesActualStr, sumarMesesStr, mesLabel, estadoA
 interface Inquilino {
   nombre: string;
   telefono: string | null;
+  telefonos?: string[];
   email: string | null;
 }
 
@@ -72,7 +73,7 @@ const MEDIOS = [
 
 interface PropiedadDb extends PropiedadParaAlquilar {
   tipo: string;
-  inquilino: { nombre: string; telefono: string | null; email: string | null } | null;
+  inquilino: { nombre: string; telefono: string | null; telefonos?: string[]; email: string | null } | null;
   montoAlquilerVigente: string | number | null;
   historialAumentos: { monto: string | number }[];
   alquilerPublicado: boolean;

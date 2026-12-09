@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, ApiError, BASE_URL } from '../api/client';
 import { useConfiguracion } from '../hooks/useConfiguracion';
-import { useEnviarComprobantePorWhatsapp } from '../hooks/useEnviarComprobantePorWhatsapp';
 import { ESTADO_VENTA_LABEL, ESTADO_VENTA_CLASE, type EstadoVenta } from '../lib/ventaEnums';
 import { Modal } from './Modal';
 import { formatMoney, formatUsd, formatDate, mesActualStr, sumarMesesStr, mesLabel, nombreArchivoComprobante, parseMontoArgentino, fechaVencimientoAlquiler } from '../lib/format';
@@ -11,7 +10,7 @@ import { resolverPorcentajeHonorariosAdministracion, type TipoHonorarios } from 
 import { FotosPropiedad, type FotoPropiedadItem } from './FotosPropiedad';
 import { FotoHeroPropiedad } from './FotoHeroPropiedad';
 import { ComprobanteImpreso } from './ComprobanteImpreso';
-import { guardarPdfComprobante } from '../lib/pdfComprobante';
+import { descargarPdfComprobante, guardarPdfComprobante } from '../lib/pdfComprobante';
 import { ServiciosCuentaInputs, SERVICIOS_OPCIONES_ALQUILER, type ServicioFacturable } from './ServiciosCuentaInputs';
 import { splitDescripcionCuenta, combinarDescripcionCuenta, esServicioConCuenta } from '../lib/itemServicioCuenta';
 import {
@@ -29,6 +28,7 @@ interface Inquilino {
   numero: number;
   nombre: string;
   telefono: string | null;
+  telefonos?: string[];
   email: string | null;
   alDiaDesde: string | null;
 }
@@ -36,6 +36,17 @@ interface Propietario {
   nombre: string;
   telefono: string | null;
   email: string | null;
+}
+
+function telefonosInquilino(inquilino: { telefono: string | null; telefonos?: string[] }) {
+  const telefonos = inquilino.telefonos?.length ? inquilino.telefonos : [inquilino.telefono ?? ''];
+  const vistos = new Set<string>();
+  return telefonos.map((telefono) => telefono.trim()).filter((telefono) => {
+    const numero = telefono.replace(/\D/g, '');
+    if (!numero || vistos.has(numero)) return false;
+    vistos.add(numero);
+    return true;
+  });
 }
 interface HistorialAumento {
   id: string;
@@ -550,7 +561,9 @@ export function PropiedadFichaDrawer({ propiedadId, onClose }: { propiedadId: st
                           <div className="contactline">
                             👤 <b>{p.inquilino.nombre}</b>
                           </div>
-                          {p.inquilino.telefono && <div className="contactline">✆ {p.inquilino.telefono}</div>}
+                          {telefonosInquilino(p.inquilino).map((telefono) => (
+                            <div className="contactline" key={telefono}>✆ {telefono}</div>
+                          ))}
                           {p.inquilino.email && (
                             <div className="contactline">
                               ✉ <a href={`mailto:${p.inquilino.email}`}>{p.inquilino.email}</a>
@@ -1348,7 +1361,7 @@ function EditarInquilinoModal({
   onSaved: () => void;
 }) {
   const [nombre, setNombre] = useState(inquilino.nombre);
-  const [telefono, setTelefono] = useState(inquilino.telefono ?? '');
+  const [telefonos, setTelefonos] = useState(() => telefonosInquilino(inquilino));
   const [email, setEmail] = useState(inquilino.email ?? '');
   // Estado inicial tomado de si ya tiene `alDiaDesde` cargado — el checkbox
   // arranca reflejando el valor real, no siempre destildado como en el alta.
@@ -1368,7 +1381,8 @@ function EditarInquilinoModal({
     mutationFn: () =>
       api.patch(`/propiedades/${propiedadId}/inquilino`, {
         nombre: nombre.trim(),
-        telefono: telefono.trim() || undefined,
+        telefono: telefonos.find((telefono) => telefono.trim())?.trim() || null,
+        telefonos: telefonos.map((telefono) => telefono.trim()).filter(Boolean),
         email: email.trim() || undefined,
         alDia: alDia !== alDiaInicial ? alDia : undefined,
       }),
@@ -1377,16 +1391,37 @@ function EditarInquilinoModal({
   });
 
   return (
-    <Modal open onClose={onClose} title={`Editar Inquilino — N° ${inquilino.numero}`} width={420}>
+    <Modal open onClose={onClose} title={`Editar Inquilino — N° ${inquilino.numero}`} width={460}>
       {error && <div className="errstate" style={{ marginBottom: 14 }}>{error}</div>}
       <div className="formgrid">
         <div className="fg full">
           <label>Nombre</label>
           <input value={nombre} onChange={(e) => setNombre(e.target.value)} />
         </div>
-        <div className="fg">
-          <label>Teléfono</label>
-          <input value={telefono} onChange={(e) => setTelefono(e.target.value)} placeholder="Opcional" />
+        <div className="fg full">
+          <label>Teléfonos de contacto</label>
+          <div className="telefono-lista">
+            {telefonos.map((telefono, idx) => (
+              <div className="telefono-row" key={idx}>
+                <input
+                  value={telefono}
+                  onChange={(e) => setTelefonos((prev) => prev.map((actual, i) => (i === idx ? e.target.value : actual)))}
+                  placeholder="Con código de país, ej. 5492494123456"
+                />
+                <button
+                  type="button"
+                  className="btn-sm ghostred"
+                  title="Quitar teléfono"
+                  onClick={() => setTelefonos((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn-sm" onClick={() => setTelefonos((prev) => [...prev, ''])}>
+            + Agregar teléfono
+          </button>
         </div>
         <div className="fg">
           <label>Email</label>
@@ -1612,7 +1647,7 @@ export function FacturaModal({
   // Estructural (no el `Inquilino` completo de la ficha) — esta modal solo
   // necesita nombre/teléfono, así que también se puede abrir desde
   // "Inquilinos y Cobros", que no trae `numero`/`alDiaDesde`.
-  inquilino: { nombre: string; telefono: string | null } | null;
+  inquilino: { nombre: string; telefono: string | null; telefonos?: string[] } | null;
   honorariosAdministracionActual: boolean;
   honorariosAdministracionPorcentajeActual: number | string | null;
   // Opcional: para emitir la factura de un mes que no es el actual (p. ej.
@@ -1848,8 +1883,13 @@ export function FacturaModal({
   // el comprobante sale directo de la factura ya persistida.
   const F = emitir.data ?? (soloVer ? facturaExistente.data : undefined);
   const comprobanteRef = useRef<HTMLDivElement>(null);
-  const { enviando: enviandoWhatsapp, enviar: enviarComprobante } = useEnviarComprobantePorWhatsapp();
   const [descargando, setDescargando] = useState(false);
+  const [seleccionandoDestinatarios, setSeleccionandoDestinatarios] = useState(false);
+  const [destinatariosSeleccionados, setDestinatariosSeleccionados] = useState(() =>
+    inquilino ? telefonosInquilino(inquilino).map((telefono) => telefono.replace(/\D/g, '')) : [],
+  );
+  const [preparandoWhatsapp, setPreparandoWhatsapp] = useState(false);
+  const [pdfPreparado, setPdfPreparado] = useState(false);
 
   // "Imprimir" (§ pedido del usuario 2026-09-03) dejó de abrir el diálogo
   // nativo del navegador: `window.print()` deja el membrete propio pero el
@@ -1867,24 +1907,39 @@ export function FacturaModal({
     }
   }
 
-  async function enviarPorWhatsapp() {
-    if (!F || !inquilino) return;
+  function textoWhatsapp() {
+    if (!F || !inquilino) return '';
     // Plantilla editable desde Configuración y Reportes (§ facturaWhatsappMensaje)
     // — con un default razonable por si todavía no se cargó nada ahí.
     const plantilla =
       cfg?.facturaWhatsappMensaje ||
       'Hola {nombre}, te comparto la Factura N° {numero} de {propiedad} correspondiente a {mes}. Te dejo el PDF descargado — adjuntalo acá mismo en el chat.';
-    const texto = plantilla
+    return plantilla
       .split('{nombre}').join(inquilino.nombre)
       .split('{numero}').join(String(F.numero))
       .split('{propiedad}').join(propiedadNombre)
       .split('{mes}').join(mesLabel(mes));
-    await enviarComprobante({
-      elemento: comprobanteRef.current,
-      telefono: inquilino.telefono,
-      nombreArchivo: nombreArchivoComprobante(inquilino.nombre, mes),
-      texto,
-    });
+  }
+
+  function alternarDestinatario(numero: string) {
+    setPdfPreparado(false);
+    setDestinatariosSeleccionados((prev) =>
+      prev.includes(numero) ? prev.filter((actual) => actual !== numero) : [...prev, numero],
+    );
+  }
+
+  async function prepararWhatsapp() {
+    if (!F || !inquilino || !comprobanteRef.current || destinatariosSeleccionados.length === 0) return;
+    setPreparandoWhatsapp(true);
+    try {
+      await descargarPdfComprobante(
+        comprobanteRef.current,
+        nombreArchivoComprobante(inquilino.nombre, mes),
+      );
+      setPdfPreparado(true);
+    } finally {
+      setPreparandoWhatsapp(false);
+    }
   }
 
   const actualizarItem = (idx: number, campo: keyof ItemEditable, valor: string) => {
@@ -2105,13 +2160,63 @@ export function FacturaModal({
               </div>
             </div>
           </ComprobanteImpreso>
+          {seleccionandoDestinatarios && (
+            <div className="wsp-destinatarios noprint">
+              <div className="fg full">
+                <label>Destinatarios de WhatsApp</label>
+                <div className="wsp-destinatarios-lista">
+                  {inquilino && telefonosInquilino(inquilino).map((telefono) => {
+                    const numero = telefono.replace(/\D/g, '');
+                    return (
+                      <label className="wsp-destinatario" key={numero}>
+                        <input
+                          type="checkbox"
+                          checked={destinatariosSeleccionados.includes(numero)}
+                          onChange={() => alternarDestinatario(numero)}
+                        />
+                        <span>{telefono}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="btnrow">
+                <button
+                  className="btn-dark"
+                  disabled={preparandoWhatsapp || destinatariosSeleccionados.length === 0}
+                  onClick={prepararWhatsapp}
+                >
+                  {preparandoWhatsapp ? 'Generando PDF…' : 'Preparar PDF para enviar'}
+                </button>
+                <button className="btn-ghost" onClick={() => setSeleccionandoDestinatarios(false)}>
+                  Cerrar
+                </button>
+              </div>
+              {pdfPreparado && (
+                <div className="wsp-enlaces">
+                  <div className="okstate">PDF descargado. Abrí cada chat y adjuntalo para completar el envío.</div>
+                  {destinatariosSeleccionados.map((numero) => (
+                    <a
+                      className="btn-sm"
+                      href={`https://wa.me/${numero}?text=${encodeURIComponent(textoWhatsapp())}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      key={numero}
+                    >
+                      Abrir chat · {numero}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="btnrow noprint">
             <button className="btn-ghost" onClick={onClose}>
               Cerrar
             </button>
-            {inquilino?.telefono && (
-              <button className="btn-whatsapp" disabled={enviandoWhatsapp} onClick={enviarPorWhatsapp}>
-                {enviandoWhatsapp ? 'Generando PDF…' : '📄 WhatsApp'}
+            {inquilino && telefonosInquilino(inquilino).length > 0 && (
+              <button className="btn-whatsapp" onClick={() => setSeleccionandoDestinatarios((prev) => !prev)}>
+                📄 WhatsApp
               </button>
             )}
             <button className="btn-dark" disabled={descargando} onClick={descargarPdf}>
