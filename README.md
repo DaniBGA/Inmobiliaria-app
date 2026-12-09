@@ -1,4 +1,4 @@
-# SGM_AR — Sistema de Gestión Inmobiliaria
+cd# SGM_AR — Sistema de Gestión Inmobiliaria
 
 Panel de administración + landing pública para Facundo Paris Propiedades
 (PostgreSQL + NestJS/Prisma + React/Vite).

@@ -4969,6 +4969,22 @@ el frontend la ocultaba.
       de `libsimdjson.so.37` (solo está `libsimdjson.so.39`), así que no se
       pudo correr `tsc --noEmit` ni `vite build` ni probar en navegador.
 
+## 2026-12-08 — Varios teléfonos de contacto para enviar liquidaciones
+
+- [x] **Persistencia compatible**: `Propietario.telefonos` es una lista
+      PostgreSQL (`TEXT[]`) con migración que copia el teléfono existente a
+      la lista. Se conserva `Propietario.telefono` como número principal para
+      los módulos que todavía consumen ese campo.
+- [x] **Edición del propietario** (`admin/src/pages/PropietariosPage.tsx`):
+      permite agregar y quitar números. Al guardar, sincroniza el primer
+      teléfono no vacío con el campo principal anterior.
+- [x] **Envío de liquidación**: el botón WhatsApp muestra selección múltiple,
+      descarga el PDF una vez y presenta un enlace individual por destinatario.
+      El usuario abre cada chat y adjunta el archivo descargado; `wa.me` no
+      admite adjuntos ni envío grupal automatizado.
+- [~] **Pendiente de aplicar la migración en cada base**: ejecutar el flujo de
+      migraciones de `docs/CLAUDE.md` antes de usar la lista persistida.
+
 ## Cómo actualizar este archivo
 
 Cada vez que se implemente una conexión: marcarla `[x]`, agregar la fecha y

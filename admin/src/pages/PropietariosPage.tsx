@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client';
 import { useConfiguracion } from '../hooks/useConfiguracion';
-import { useEnviarComprobantePorWhatsapp } from '../hooks/useEnviarComprobantePorWhatsapp';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
 import { ComprobanteImpreso } from '../components/ComprobanteImpreso';
 import { LiquidacionComprobanteBody, type Liquidacion, type GastoDetalle, type LiquidacionItem } from '../components/LiquidacionComprobante';
-import { guardarPdfComprobante } from '../lib/pdfComprobante';
+import { descargarPdfComprobante, guardarPdfComprobante } from '../lib/pdfComprobante';
 import { formatMoney, mesActualStr, mesLabel, nombreArchivoComprobante, sumarMesesStr } from '../lib/format';
 import { splitDescripcionCuenta, combinarDescripcionCuenta, esServicioConCuenta } from '../lib/itemServicioCuenta';
 import { SeccionGuia } from '../components/SeccionGuia';
@@ -23,6 +22,7 @@ interface Propietario {
   id: string;
   nombre: string;
   telefono: string | null;
+  telefonos?: string[];
   email: string | null;
   grandesActivos: boolean;
 }
@@ -117,6 +117,21 @@ function iniciales(nombre: string) {
     .slice(0, 2)
     .join('')
     .toUpperCase();
+}
+
+function telefonosPropietario(propietario: Propietario) {
+  const telefonos = propietario.telefonos?.length ? propietario.telefonos : [propietario.telefono ?? ''];
+  const vistos = new Set<string>();
+  return telefonos.map((telefono) => telefono.trim()).filter((telefono) => {
+    const numero = numeroWhatsapp(telefono);
+    if (!numero || vistos.has(numero)) return false;
+    vistos.add(numero);
+    return true;
+  });
+}
+
+function numeroWhatsapp(telefono: string) {
+  return telefono.replace(/\D/g, '');
 }
 
 export function PropietariosPage() {
@@ -271,7 +286,7 @@ export function PropietariosPage() {
               },
               {
                 titulo: 'Comprobante',
-                subtitulo: 'Una vez emitida, se puede imprimir o enviar por WhatsApp con el PDF ya adjunto.',
+                subtitulo: 'Una vez emitida, se puede imprimir o preparar para WhatsApp. El PDF se adjunta manualmente en cada chat.',
               },
               {
                 titulo: 'Ítems con N° de cuenta propio',
@@ -303,7 +318,7 @@ export function PropietariosPage() {
                   <div style={{ flex: '1 1 150px', minWidth: 150 }}>
                     <h4>{o.nombre}</h4>
                     <div className="contact">
-                      ☎ {o.telefono ?? <span className="nodata">—</span>}
+                      ☎ {telefonosPropietario(o).join(' · ') || <span className="nodata">—</span>}
                       <br />
                       ✉{' '}
                       {o.email ? (
@@ -412,7 +427,7 @@ function EditarPropietarioModal({
   onSaved: () => void;
 }) {
   const [nombre, setNombre] = useState(propietario.nombre);
-  const [telefono, setTelefono] = useState(propietario.telefono ?? '');
+  const [telefonos, setTelefonos] = useState(() => telefonosPropietario(propietario));
   const [email, setEmail] = useState(propietario.email ?? '');
   const [error, setError] = useState<string | null>(null);
 
@@ -420,7 +435,8 @@ function EditarPropietarioModal({
     mutationFn: () =>
       api.patch(`/propietarios/${propietario.id}`, {
         nombre: nombre.trim(),
-        telefono: telefono.trim() || undefined,
+        telefono: telefonos.find((telefono) => telefono.trim())?.trim() || null,
+        telefonos: telefonos.map((telefono) => telefono.trim()).filter(Boolean),
         email: email.trim() || undefined,
       }),
     onSuccess: onSaved,
@@ -428,16 +444,37 @@ function EditarPropietarioModal({
   });
 
   return (
-    <Modal open onClose={onClose} title={`Editar Propietario — ${propietario.nombre}`} width={420}>
+    <Modal open onClose={onClose} title={`Editar Propietario — ${propietario.nombre}`} width={460}>
       {error && <div className="errstate" style={{ marginBottom: 14 }}>{error}</div>}
       <div className="formgrid">
         <div className="fg full">
           <label>Nombre</label>
           <input value={nombre} onChange={(e) => setNombre(e.target.value)} />
         </div>
-        <div className="fg">
-          <label>Teléfono</label>
-          <input value={telefono} onChange={(e) => setTelefono(e.target.value)} placeholder="Opcional" />
+        <div className="fg full">
+          <label>Teléfonos de contacto</label>
+          <div className="telefono-lista">
+            {telefonos.map((telefono, idx) => (
+              <div className="telefono-row" key={idx}>
+                <input
+                  value={telefono}
+                  onChange={(e) => setTelefonos((prev) => prev.map((actual, i) => (i === idx ? e.target.value : actual)))}
+                  placeholder="Con código de país, ej. 5492494123456"
+                />
+                <button
+                  type="button"
+                  className="btn-sm ghostred"
+                  title="Quitar teléfono"
+                  onClick={() => setTelefonos((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn-sm" onClick={() => setTelefonos((prev) => [...prev, ''])}>
+            + Agregar teléfono
+          </button>
         </div>
         <div className="fg">
           <label>Email</label>
@@ -697,8 +734,13 @@ function LiquidacionModal({
 
   const L = generar.data;
   const comprobanteRef = useRef<HTMLDivElement>(null);
-  const { enviando: enviandoWhatsapp, enviar: enviarComprobante } = useEnviarComprobantePorWhatsapp();
   const [descargando, setDescargando] = useState(false);
+  const [seleccionandoDestinatarios, setSeleccionandoDestinatarios] = useState(false);
+  const [destinatariosSeleccionados, setDestinatariosSeleccionados] = useState(() =>
+    telefonosPropietario(propietario).map(numeroWhatsapp).filter(Boolean),
+  );
+  const [preparandoWhatsapp, setPreparandoWhatsapp] = useState(false);
+  const [pdfPreparado, setPdfPreparado] = useState(false);
 
   // "Imprimir" (§ pedido del usuario 2026-09-03) dejó de abrir el diálogo
   // nativo del navegador: `window.print()` deja el membrete propio pero el
@@ -716,15 +758,22 @@ function LiquidacionModal({
     }
   }
 
-  async function enviarPorWhatsapp() {
-    if (!L) return;
-    const texto = `Hola ${propietario.nombre}, te comparto la Liquidación N° ${L.numero} de ${mesLabel(mes)}. Te dejo el PDF descargado — adjuntalo acá mismo en el chat.`;
-    await enviarComprobante({
-      elemento: comprobanteRef.current,
-      telefono: propietario.telefono,
-      nombreArchivo: nombreArchivoComprobante(propietario.nombre, mes),
-      texto,
-    });
+  function alternarDestinatario(numero: string) {
+    setPdfPreparado(false);
+    setDestinatariosSeleccionados((prev) =>
+      prev.includes(numero) ? prev.filter((actual) => actual !== numero) : [...prev, numero],
+    );
+  }
+
+  async function prepararWhatsapp() {
+    if (!L || !comprobanteRef.current || destinatariosSeleccionados.length === 0) return;
+    setPreparandoWhatsapp(true);
+    try {
+      await descargarPdfComprobante(comprobanteRef.current, nombreArchivoComprobante(propietario.nombre, mes));
+      setPdfPreparado(true);
+    } finally {
+      setPreparandoWhatsapp(false);
+    }
   }
 
   function actualizarItem(propiedadId: string, idx: number, campo: keyof ItemEditable, valor: string) {
@@ -953,13 +1002,67 @@ function LiquidacionModal({
           <ComprobanteImpreso cfg={cfg} titulo="Liquidación de Alquiler" ref={comprobanteRef}>
             <LiquidacionComprobanteBody propietarioNombre={propietario.nombre} mesTexto={mesLabel(mes)} L={L} />
           </ComprobanteImpreso>
+          {seleccionandoDestinatarios && (
+            <div className="wsp-destinatarios noprint">
+              <div className="fg full">
+                <label>Destinatarios de WhatsApp</label>
+                <div className="wsp-destinatarios-lista">
+                  {telefonosPropietario(propietario).map((telefono) => {
+                    const numero = numeroWhatsapp(telefono);
+                    if (!numero) return null;
+                    return (
+                      <label className="wsp-destinatario" key={numero}>
+                        <input
+                          type="checkbox"
+                          checked={destinatariosSeleccionados.includes(numero)}
+                          onChange={() => alternarDestinatario(numero)}
+                        />
+                        <span>{telefono}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="btnrow">
+                <button
+                  className="btn-dark"
+                  disabled={preparandoWhatsapp || destinatariosSeleccionados.length === 0}
+                  onClick={prepararWhatsapp}
+                >
+                  {preparandoWhatsapp ? 'Generando PDF…' : 'Preparar PDF para enviar'}
+                </button>
+                <button className="btn-ghost" onClick={() => setSeleccionandoDestinatarios(false)}>
+                  Cerrar
+                </button>
+              </div>
+              {pdfPreparado && (
+                <div className="wsp-enlaces">
+                  <div className="okstate">PDF descargado. Abrí cada chat y adjuntalo para completar el envío.</div>
+                  {destinatariosSeleccionados.map((numero) => {
+                    const texto = `Hola ${propietario.nombre}, te comparto la Liquidación N° ${L.numero} de ${mesLabel(mes)}. Te dejo el PDF descargado — adjuntalo acá mismo en el chat.`;
+                    return (
+                      <a
+                        className="btn-sm"
+                        href={`https://wa.me/${numero}?text=${encodeURIComponent(texto)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        key={numero}
+                      >
+                        Abrir chat · {numero}
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           <div className="btnrow noprint">
             <button className="btn-ghost" onClick={onClose}>
               Cerrar
             </button>
-            {propietario.telefono && (
-              <button className="btn-whatsapp" disabled={enviandoWhatsapp} onClick={enviarPorWhatsapp}>
-                {enviandoWhatsapp ? 'Generando PDF…' : '📄 WhatsApp'}
+            {telefonosPropietario(propietario).length > 0 && (
+              <button className="btn-whatsapp" onClick={() => setSeleccionandoDestinatarios((prev) => !prev)}>
+                📄 WhatsApp
               </button>
             )}
             <button className="btn-dark" disabled={descargando} onClick={descargarPdf}>

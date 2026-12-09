@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsEmail, IsOptional, IsString } from 'class-validator';
 
 export class CreatePropietarioDto {
   @IsString()
@@ -7,6 +7,11 @@ export class CreatePropietarioDto {
   @IsOptional()
   @IsString()
   telefono?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  telefonos?: string[];
 
   @IsOptional()
   @IsEmail()
